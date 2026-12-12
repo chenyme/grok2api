@@ -29,8 +29,8 @@ const (
 	ClearanceModeOnDemand         = "on_demand"
 	DefaultStatsigSignerURL       = "https://grok.wodf.de/sign"
 	DefaultFlareSolverrURL        = "http://flaresolverr:8191"
-	RecommendedBuildClientVersion = "1.0.60"
-	RecommendedBuildUserAgent     = "grok-shell/" + RecommendedBuildClientVersion + " (linux; x86_64)"
+	RecommendedBuildClientVersion = "2.0.15" // Stable Unified CLI: https://x.ai/cli/unified/latest.
+	RecommendedBuildUserAgent     = "Cursor-CLI/unknown"
 
 	maxServerBodyBytes     = 256 << 20
 	maxRequestTimeout      = 24 * time.Hour
