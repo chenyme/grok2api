@@ -35,7 +35,11 @@ func Fetch(ctx context.Context, baseURL string, credential account.Credential, e
 	if strings.TrimSpace(token) == "" {
 		return provider.AccountIdentity{}, provider.ErrUnauthorized
 	}
-	lease, err := egress.AcquireCredential(ctx, domainegress.ScopeWeb, credential)
+	scope := domainegress.ScopeWeb
+	if credential.Provider == account.ProviderConsole {
+		scope = domainegress.ScopeConsole
+	}
+	lease, err := egress.AcquireCredential(ctx, scope, credential)
 	if err != nil {
 		return provider.AccountIdentity{}, err
 	}
@@ -61,9 +65,14 @@ func FetchWithLease(ctx context.Context, baseURL, token string, lease *infraegre
 		return provider.AccountIdentity{}, err
 	}
 	request.Header = browserHeaders(token, origin, lease)
+	// Console identity is fetched from grok.com, not the Console inference
+	// origin. Its availability must not cool or heal the shared inference node.
+	reportEgressHealth := lease.Scope != domainegress.ScopeConsole
 	response, err := lease.Do(request)
 	if err != nil {
-		egress.FeedbackForScope(context.WithoutCancel(ctx), domainegress.ScopeWeb, lease.NodeID, 0, err)
+		if reportEgressHealth {
+			egress.FeedbackForScope(context.WithoutCancel(ctx), lease.Scope, lease.NodeID, 0, err)
+		}
 		return provider.AccountIdentity{}, err
 	}
 	defer response.Body.Close()
@@ -74,7 +83,9 @@ func FetchWithLease(ctx context.Context, baseURL, token string, lease *infraegre
 	if len(body) > responseBodyLimit {
 		return provider.AccountIdentity{}, fmt.Errorf("Grok Session 响应超过安全上限")
 	}
-	egress.FeedbackForScope(context.WithoutCancel(ctx), domainegress.ScopeWeb, lease.NodeID, response.StatusCode, nil)
+	if reportEgressHealth {
+		egress.FeedbackForScope(context.WithoutCancel(ctx), lease.Scope, lease.NodeID, response.StatusCode, nil)
+	}
 	if response.StatusCode == http.StatusUnauthorized {
 		return provider.AccountIdentity{}, provider.ErrUnauthorized
 	}

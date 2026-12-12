@@ -27,6 +27,9 @@ func normalizeRequestWithMetadata(body []byte, spec ModelSpec, metadata *provide
 	if err := json.Unmarshal(body, &payload); err != nil {
 		return nil, fmt.Errorf("解析 Console Responses 请求: %w", err)
 	}
+	if payload == nil {
+		return nil, fmt.Errorf("Console Responses 请求体必须是 JSON 对象")
+	}
 	payload["model"] = spec.UpstreamModel
 	// Console is stateless. Replay the supplied input and silently discard
 	// stateful client hints instead of rejecting an otherwise valid request.
@@ -199,28 +202,29 @@ func normalizeReasoning(payload map[string]any, spec ModelSpec) {
 	}
 	reasoning, _ := payload["reasoning"].(map[string]any)
 	if reasoning == nil {
-		if spec.DefaultReasoningEffort == "" {
+		if spec.DefaultReasoningEffort == "" || !spec.SupportsReasoningEffort {
 			delete(payload, "reasoning")
 			return
 		}
 		reasoning = make(map[string]any)
 	}
-	if !spec.SupportsReasoningEffort {
-		delete(reasoning, "effort")
-		if len(reasoning) == 0 {
-			delete(payload, "reasoning")
-		} else {
-			payload["reasoning"] = reasoning
+	var effort string
+	if spec.SupportsReasoningEffort {
+		value, _ := reasoning["effort"].(string)
+		effort = normalizeEffort(value)
+		if effort == "" {
+			effort = spec.DefaultReasoningEffort
 		}
-		return
 	}
-	effort, _ := reasoning["effort"].(string)
-	effort = normalizeEffort(effort)
 	if effort == "" {
-		effort = spec.DefaultReasoningEffort
-	}
-	if effort != "" {
+		// Delegate to the upstream default when no concrete effort is known.
+		delete(reasoning, "effort")
+	} else {
 		reasoning["effort"] = effort
+	}
+	if len(reasoning) == 0 {
+		delete(payload, "reasoning")
+		return
 	}
 	payload["reasoning"] = reasoning
 }

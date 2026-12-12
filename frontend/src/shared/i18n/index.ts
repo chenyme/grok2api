@@ -35,6 +35,15 @@ const resources = {
         completedWithFailures: "账号工具执行完成：成功 {{succeeded}}，失败 {{failed}}",
       },
       accountType: { label: "类型", free: "Free", paid: "Super", pending: "待识别", pendingDescription: "账号状态正常，但额度类型尚未识别", auto: "Auto", super: "Super", heavy: "Heavy", console: "Console" },
+      dashboardQuota: {
+        plan: "套餐",
+        weekly: "共享周额度",
+        pending: "待同步",
+        routingPool: "路由账号池",
+        sync: "同步 Dashboard 额度",
+        syncDescription: "读取个人 Dashboard 的套餐与周额度，仅更新展示，不修改原有路由额度。",
+        synced: "个人 Dashboard 额度已同步",
+      },
       accountBulk: {
         convertAllToBuild: "转换为 Build",
         convertAllToBuildTitle: "转换所有 Grok Web 账号？",
@@ -1419,6 +1428,15 @@ const resources = {
         completedWithFailures: "Account tools completed: {{succeeded}} succeeded, {{failed}} failed",
       },
       accountType: { label: "Type", free: "Free", paid: "Super", pending: "Pending", pendingDescription: "The account is healthy, but its quota type has not been identified yet.", auto: "Auto", super: "Super", heavy: "Heavy", console: "Console" },
+      dashboardQuota: {
+        plan: "Plan",
+        weekly: "Shared weekly quota",
+        pending: "Not synced",
+        routingPool: "Routing pool",
+        sync: "Sync Dashboard quota",
+        syncDescription: "Read the personal Dashboard plan and weekly quota without changing routing limits.",
+        synced: "Personal Dashboard quota synced",
+      },
       accountBulk: {
         convertAllToBuild: "Convert to Build",
         convertAllToBuildTitle: "Convert all Grok Web accounts?",

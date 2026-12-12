@@ -49,6 +49,7 @@ func TestCatalogContainsAllConsoleModelsAndAliases(t *testing.T) {
 		{publicID: "Console/grok-4.20-0309-non-reasoning", capability: modeldomain.CapabilityResponses}: "grok-4.20-0309-non-reasoning",
 		{publicID: "Console/grok-4.20-multi-agent-0309", capability: modeldomain.CapabilityResponses}:   "grok-4.20-multi-agent-0309",
 		{publicID: "Console/grok-4.5", capability: modeldomain.CapabilityResponses}:                     "grok-4.5",
+		{publicID: "Console/grok-4.7", capability: modeldomain.CapabilityResponses}:                     "grok-4.7",
 		{publicID: "Console/grok-build-0.1", capability: modeldomain.CapabilityResponses}:               "grok-build-0.1",
 		{publicID: "Console/grok-imagine-image", capability: modeldomain.CapabilityImage}:               "grok-imagine-image",
 		{publicID: "Console/grok-imagine-image", capability: modeldomain.CapabilityImageEdit}:           "grok-imagine-image",
@@ -79,8 +80,8 @@ func TestCatalogContainsAllConsoleModelsAndAliases(t *testing.T) {
 		}
 	}
 	aliases := Aliases()
-	if len(aliases) != 14 {
-		t.Fatalf("aliases = %d, want 14", len(aliases))
+	if len(aliases) != 15 {
+		t.Fatalf("aliases = %d, want 15", len(aliases))
 	}
 	registry := provider.NewRegistry(NewAdapter(Config{}, nil, nil, nil))
 	if registry.SupportsStoredResponses(account.ProviderConsole) {
@@ -91,7 +92,7 @@ func TestCatalogContainsAllConsoleModelsAndAliases(t *testing.T) {
 		"grok-4.3-console", "grok-4.20-0309-reasoning-console",
 		"grok-4.20-0309-non-reasoning-console", "grok-4.20-multi-agent-console", "grok-build-console",
 		"grok-4.3-low", "grok-4.3-medium", "grok-4.3-high",
-		"grok-4.5-console",
+		"grok-4.5-console", "grok-4.7-console",
 		"grok-4.20-multi-agent-low", "grok-4.20-multi-agent-medium", "grok-4.20-multi-agent-high", "grok-4.20-multi-agent-xhigh",
 	} {
 		alias, ok := registry.ResolveModelAlias(name)
@@ -337,6 +338,71 @@ func TestSyncAccountIdentityUsesWebSessionWithConsoleCredential(t *testing.T) {
 	if identity.UserID != "console-user" || identity.Email != "console@example.com" || identity.TeamID != "team-1" {
 		t.Fatalf("identity = %#v", identity)
 	}
+}
+
+func TestConsoleIdentityAndQuotaUseBoundConsoleEgress(t *testing.T) {
+	var proxyCalls, healthWrites atomic.Int32
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		proxyCalls.Add(1)
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer proxy.Close()
+
+	const sessionOrigin = "http://127.0.0.1:1" // No external upstream can be reached by this test.
+	adapter, credential := newConsoleTestAdapter(t, sessionOrigin)
+	adapter.UpdateConfig(Config{BaseURL: sessionOrigin, SessionBaseURL: sessionOrigin, TimeoutSeconds: 5})
+	encryptedProxy, err := adapter.cipher.Encrypt(proxy.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	node := egressdomain.Node{ID: 7, Scope: egressdomain.ScopeConsole, Name: "bound-console", Enabled: true, Health: 1, EncryptedProxyURL: encryptedProxy}
+	adapter.egress = infraegress.NewManager(boundConsoleSyncRepository{node: node, healthWrites: &healthWrites}, adapter.cipher)
+	credential.EgressNodeID = node.ID
+
+	for _, tc := range []struct {
+		name string
+		run  func(context.Context) error
+	}{
+		{name: "identity", run: func(ctx context.Context) error {
+			_, err := adapter.SyncAccountIdentity(ctx, credential)
+			return err
+		}},
+		{name: "quota", run: func(ctx context.Context) error {
+			_, err := adapter.SyncQuota(ctx, credential)
+			return err
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, trace := infraegress.WithTrace(t.Context())
+			before := proxyCalls.Load()
+			err := tc.run(ctx)
+			selection, ok := trace.Selection(egressdomain.ScopeConsole)
+			if !ok || selection.NodeID != node.ID || !selection.Proxied || proxyCalls.Load() == before {
+				t.Fatalf("sync did not use the bound Console proxy: selection=%+v, err=%v", selection, err)
+			}
+		})
+	}
+	if got := healthWrites.Load(); got != 0 {
+		t.Fatalf("dashboard errors updated Console inference egress health %d times", got)
+	}
+}
+
+type boundConsoleSyncRepository struct {
+	consoleEgressRepositoryStub
+	node         egressdomain.Node
+	healthWrites *atomic.Int32
+}
+
+func (r boundConsoleSyncRepository) GetEgressNode(_ context.Context, id uint64) (egressdomain.Node, error) {
+	if id == r.node.ID {
+		return r.node, nil
+	}
+	return egressdomain.Node{}, repository.ErrNotFound
+}
+
+func (r boundConsoleSyncRepository) UpdateEgressNode(_ context.Context, node egressdomain.Node) (egressdomain.Node, error) {
+	r.healthWrites.Add(1)
+	return node, nil
 }
 
 func TestNormalizeRequestAppliesConsoleContract(t *testing.T) {
@@ -726,6 +792,42 @@ func TestNormalizeRequestReasoningMetadataTracksOnlyExplicitCanonicalValues(t *t
 				t.Fatalf("metadata effort = %q, want %q", metadata.ReasoningEffort, test.want)
 			}
 		})
+	}
+}
+
+func TestNormalizeGrok47ReasoningUsesUpstreamDefault(t *testing.T) {
+	spec, ok := Resolve("grok-4.7")
+	if !ok {
+		t.Fatal("grok-4.7 missing")
+	}
+	for _, tc := range []struct {
+		name      string
+		reasoning string
+		want      string
+	}{
+		{name: "auto is omitted", reasoning: `{"effort":"auto"}`},
+		{name: "invalid effort does not remove summary", reasoning: `{"effort":123,"summary":"concise"}`, want: `{"summary":"concise"}`},
+		{name: "explicit effort is kept", reasoning: `{"effort":" low ","summary":"concise"}`, want: `{"effort":"low","summary":"concise"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body, err := normalizeRequest([]byte(`{"input":"hello","reasoning":`+tc.reasoning+`}`), spec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var payload map[string]json.RawMessage
+			if err := json.Unmarshal(body, &payload); err != nil {
+				t.Fatal(err)
+			}
+			if got := string(payload["reasoning"]); got != tc.want {
+				t.Fatalf("reasoning = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestNormalizeConsoleRequestRejectsNullBody(t *testing.T) {
+	if _, err := normalizeRequest([]byte(`null`), ModelSpec{UpstreamModel: "grok-4.7"}); err == nil {
+		t.Fatal("null must be rejected instead of treated as a Responses object")
 	}
 }
 

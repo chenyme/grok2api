@@ -140,7 +140,7 @@ func (m *dpopSessionManager) cached(key string) (dpopSession, bool) {
 	if !ok {
 		return dpopSession{}, false
 	}
-	if !entry.session.expiresAt.After(m.now().UTC().Add(dpopRefreshSkew)) {
+	if !entry.session.expiresAt.After(m.now().Add(dpopRefreshSkew)) {
 		m.removeLocked(entry)
 		return dpopSession{}, false
 	}
@@ -216,12 +216,12 @@ func (a *Adapter) fetchDPoPSession(ctx context.Context, ssoToken string, lease *
 	}
 	applyBrowserHeaders(request, ssoToken, lease)
 	request.Header.Set("Content-Type", "application/json")
-	localBefore := time.Now().UTC()
+	localBefore := time.Now()
 	response, err := lease.DoDeferredForbidden(request)
 	if err != nil {
 		return dpopSession{}, err
 	}
-	localAfter := time.Now().UTC()
+	localAfter := time.Now()
 	data, truncated, readErr := provider.ReadDiagnosticBody(response.Body)
 	_ = response.Body.Close()
 	if readErr != nil {
@@ -244,7 +244,7 @@ func (a *Adapter) fetchDPoPSession(ctx context.Context, ssoToken string, lease *
 	var tokenResponse struct {
 		AccessToken string `json:"access_token"`
 		TokenType   string `json:"token_type"`
-		ExpiresIn   int    `json:"expires_in"`
+		ExpiresIn   int64  `json:"expires_in"`
 	}
 	if err := json.Unmarshal(data, &tokenResponse); err != nil {
 		return dpopSession{}, fmt.Errorf("解析 Console DPoP token: %w", err)
@@ -252,7 +252,7 @@ func (a *Adapter) fetchDPoPSession(ctx context.Context, ssoToken string, lease *
 	if strings.TrimSpace(tokenResponse.AccessToken) == "" || !strings.EqualFold(strings.TrimSpace(tokenResponse.TokenType), "DPoP") {
 		return dpopSession{}, errors.New("Console DPoP token 响应无效")
 	}
-	if tokenResponse.ExpiresIn <= 0 || time.Duration(tokenResponse.ExpiresIn)*time.Second > maxDPoPTokenLifetime {
+	if tokenResponse.ExpiresIn <= 0 || tokenResponse.ExpiresIn > int64(maxDPoPTokenLifetime/time.Second) {
 		return dpopSession{}, errors.New("Console DPoP token 有效期无效")
 	}
 	thumbprint, err := dpopJWKThumbprint(publicJWK)
@@ -266,14 +266,12 @@ func (a *Adapter) fetchDPoPSession(ctx context.Context, ssoToken string, lease *
 	if tokenThumbprint != thumbprint {
 		return dpopSession{}, errors.New("Console DPoP token 与本地密钥不匹配")
 	}
-	// Expiry bookkeeping stays on the local monotonic wall clock so cache checks
-	// remain self-consistent; proof iat alone is shifted by clockSkew.
-	now := time.Now().UTC()
-	expiresAt := now.Add(time.Duration(tokenResponse.ExpiresIn) * time.Second)
-	if tokenExpiry.Before(expiresAt) {
-		expiresAt = tokenExpiry
-	}
-	if !expiresAt.After(now.Add(dpopRefreshSkew)) {
+	// JWT exp is in server time. Translate it back to a local monotonic
+	// deadline and never cache a token longer than the advertised lifetime.
+	ttl := time.Duration(tokenResponse.ExpiresIn) * time.Second
+	jwtTTL := tokenExpiry.Sub(localAfter.Add(clockSkew))
+	expiresAt := localAfter.Add(min(ttl, jwtTTL))
+	if !expiresAt.After(time.Now().Add(dpopRefreshSkew)) {
 		return dpopSession{}, errors.New("Console DPoP token 已过期或即将过期")
 	}
 	return dpopSession{

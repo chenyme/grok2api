@@ -225,7 +225,7 @@ func (a *Adapter) readConsoleHome(ctx context.Context, ssoToken string, lease *i
 			_, _, _ = provider.ReadDiagnosticBody(response.Body)
 			_ = response.Body.Close()
 			next, err := current.Parse(location)
-			if location == "" || err != nil || !strings.EqualFold(next.Host, current.Host) {
+			if location == "" || err != nil || next.Scheme != current.Scheme || !strings.EqualFold(next.Host, current.Host) || next.User != nil {
 				return consoleHome{}, fmt.Errorf("Console 首页跳转到非同源地址（status %d）", response.StatusCode)
 			}
 			current = next
