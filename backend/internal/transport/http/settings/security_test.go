@@ -47,9 +47,9 @@ func TestSettingsResponseIncludesBuildTokenAuth(t *testing.T) {
 
 func TestSettingsResponseIncludesRecommendedBuildBaseline(t *testing.T) {
 	response := newSettingsResponse(settingsapp.Snapshot{RecommendedProviderBuild: settingsapp.ProviderBuildRecommendation{
-		ClientVersion: "1.0.60", UserAgent: "grok-shell/1.0.60 (linux; x86_64)",
+		ClientVersion: "2.0.15", UserAgent: "Cursor-CLI/unknown",
 	}})
-	if response.RecommendedProviderBuild.ClientVersion != "1.0.60" || response.RecommendedProviderBuild.UserAgent == "" {
+	if response.RecommendedProviderBuild.ClientVersion != "2.0.15" || response.RecommendedProviderBuild.UserAgent != "Cursor-CLI/unknown" {
 		t.Fatalf("recommended build = %#v", response.RecommendedProviderBuild)
 	}
 }

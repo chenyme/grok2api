@@ -927,6 +927,8 @@ func (a *Adapter) listModelsAt(ctx context.Context, credential account.Credentia
 	if err := a.applyHeaders(req, credential, accessToken, "", "", false); err != nil {
 		return nil, 0, err
 	}
+	// The Unified CLI requests authenticated-response handling for model discovery, too.
+	req.Header.Set("x-authenticateresponse", "authenticate-response")
 	resp, err := a.http.Do(req)
 	if err != nil {
 		return nil, 0, err

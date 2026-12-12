@@ -654,12 +654,25 @@ func TestListModelsUsesOfficialMetadataHeaders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	adapter := NewAdapter(Config{BaseURL: "https://cli-chat-proxy.grok.com/v1", ClientVersion: "0.2.102", ClientIdentifier: "grok-shell", TokenAuth: "xai-grok-cli", UserAgent: "grok-shell/0.2.102 (linux; x86_64)"}, cipher)
+	adapter := NewAdapter(Config{BaseURL: "https://cli-chat-proxy.grok.com/v1", ClientVersion: "2.0.15", ClientIdentifier: "grok-shell", TokenAuth: "xai-grok-cli", UserAgent: "Cursor-CLI/unknown"}, cipher)
 	adapter.http.Transport = roundTripFunc(func(request *http.Request) (*http.Response, error) {
-		if request.URL.Path != "/v1/models" || request.Header.Get("Authorization") != "Bearer access-token" || request.Header.Get("X-XAI-Token-Auth") != "xai-grok-cli" || request.Header.Get("x-grok-client-version") != "0.2.102" || request.Header.Get("x-grok-client-identifier") != "grok-shell" || request.Header.Get("x-grok-client-mode") != "headless" || request.Header.Get("User-Agent") != "grok-shell/0.2.102 (linux; x86_64)" {
-			t.Fatalf("headers = %#v", request.Header)
+		if request.URL.Path != "/v1/models" {
+			t.Fatalf("path = %q", request.URL.Path)
 		}
-		if request.Header.Get("x-userid") != "user-123" || request.Header.Get("x-email") != "user@example.com" || request.Header.Get("x-grok-user-id") != "" || request.Header.Get("x-authenticateresponse") != "" || request.Header.Get("x-grok-session-id") != "" {
+		for name, want := range map[string]string{
+			"Authorization":            "Bearer access-token",
+			"X-XAI-Token-Auth":         "xai-grok-cli",
+			"x-authenticateresponse":   "authenticate-response",
+			"x-grok-client-version":    "2.0.15",
+			"x-grok-client-identifier": "grok-shell",
+			"x-grok-client-mode":       "headless",
+			"User-Agent":               "Cursor-CLI/unknown",
+		} {
+			if got := request.Header.Get(name); got != want {
+				t.Errorf("header %s = %q, want %q", name, got, want)
+			}
+		}
+		if request.Header.Get("x-userid") != "user-123" || request.Header.Get("x-email") != "user@example.com" || request.Header.Get("x-grok-user-id") != "" || request.Header.Get("x-grok-session-id") != "" {
 			t.Fatalf("metadata headers = %#v", request.Header)
 		}
 		return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"data":[{"id":"grok-4.5"}]}`)), Request: request}, nil
@@ -1178,8 +1191,7 @@ func TestForwardResponseAliasesTopLevelViewImageForBuild(t *testing.T) {
 		NormalizeBody: true, Operation: conversation.OperationResponses,
 		Body: []byte(`{
 			"model":"grok-4.6","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"hello"}]}],
-			"tools":[{"type":"function","name":"view_image","description":"View a local image","parameters":{"type":"object","properties":{},"required":[]}}],
-			"tool_choice":"auto"
+			"tools":[{"type":"function","name":"view_image","description":"View a local image","parameters":{"type":"object","properties":{},"required":[]}}]
 		}`),
 	})
 	if err != nil {

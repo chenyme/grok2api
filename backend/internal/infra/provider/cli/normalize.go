@@ -77,6 +77,15 @@ func normalizeBuildRequestWithMetadata(body []byte, model, operation string, met
 	if err != nil {
 		return nil, err
 	}
+	// The Unified CLI sends auto when tools are available and no choice is set.
+	// Apply this after native Responses tools have been normalized or filtered.
+	if raw := payload["tools"]; !isEmptyJSON(raw) && isEmptyJSON(payload["tool_choice"]) {
+		var tools []json.RawMessage
+		if json.Unmarshal(raw, &tools) == nil && len(tools) > 0 {
+			payload["tool_choice"] = mustJSON("auto")
+			changed = true
+		}
+	}
 	if !changed {
 		return body, nil
 	}
@@ -101,7 +110,7 @@ func normalizeBuildRequestPayloadWithMetadata(payload map[string]json.RawMessage
 	if normalizeBuildReasoningEffortPayload(payload, model) {
 		changed = true
 	}
-	// grok-build 1.0.4 always requests a concise reasoning summary from its
+	// The Unified CLI requests a concise reasoning summary from its
 	// Responses backend, even when it uses the model's default effort. Chat
 	// Completions has no separate summary parameter, so make that Build-specific
 	// compatibility contract explicit without changing native Responses,
