@@ -126,6 +126,76 @@ func TestConsoleCreateAPIKeyBodyUsesConnectEnvelope(t *testing.T) {
 	}
 }
 
+func TestConsoleGrok47StreamsThroughDPoPResponses(t *testing.T) {
+	var minted, forwarded atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/dpop/token":
+			minted.Add(1)
+			if r.Header.Get(consoleAPIKeyHeader) != "" || r.Header.Get("Content-Type") != "application/json" {
+				t.Error("DPoP mint should send JSON without an API key ID")
+			}
+			serveTestDPoPToken(t, w, r)
+		case "/v1/responses":
+			forwarded.Add(1)
+			if r.Method != http.MethodPost || !strings.HasPrefix(r.Header.Get("Authorization"), "DPoP ") || r.Header.Get(consoleAPIKeyHeader) != testConsoleAPIKeyID || r.Header.Get("x-cluster") != "https://us-east-1.api.x.ai" {
+				t.Error("missing Console Responses method or DPoP routing headers")
+			}
+			verifyTestDPoPProof(t, r)
+			var payload struct {
+				Model           string  `json:"model"`
+				MaxOutputTokens int     `json:"max_output_tokens"`
+				Temperature     float64 `json:"temperature"`
+				TopP            float64 `json:"top_p"`
+				Stream          bool    `json:"stream"`
+				Reasoning       struct {
+					Effort string `json:"effort"`
+				} `json:"reasoning"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+				t.Errorf("decode Console Responses payload: %v", err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			if payload.Model != "grok-4.7" || payload.MaxOutputTokens != 500_000 || payload.Temperature != 0.7 || payload.TopP != 0.95 || !payload.Stream || payload.Reasoning.Effort != "low" {
+				t.Errorf("Console Responses payload = %+v", payload)
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, "event: response.completed\ndata: {\"type\":\"response.completed\"}\n\n")
+		default:
+			t.Errorf("unexpected Console path: %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	adapter, credential := newConsoleTestAdapter(t, server.URL)
+	response, err := adapter.ForwardResponse(t.Context(), provider.ResponseResourceRequest{
+		Credential: credential, Method: http.MethodPost, Path: "/responses", Model: "grok-4.7",
+		Operation: conversation.OperationResponses, NormalizeBody: true, Streaming: true,
+		Body: []byte(`{
+			"model":"grok-4.7",
+			"input":[{"role":"user","content":[{"type":"input_text","text":"hello"}]}],
+			"max_output_tokens":500000,"temperature":0.7,"top_p":0.95,
+			"reasoning":{"effort":"low"},"stream":true
+		}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	data, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.StatusCode != http.StatusOK || !strings.Contains(string(data), "event: response.completed") {
+		t.Fatalf("Console response = %d %s", response.StatusCode, data)
+	}
+	if minted.Load() != 1 || forwarded.Load() != 1 {
+		t.Fatalf("token mints=%d responses=%d", minted.Load(), forwarded.Load())
+	}
+}
+
 // TestConsoleAPIKeyReadThenCreate covers the idempotent sequence: a team
 // without a key gets exactly one CreateApiKey, the id is confirmed by a
 // re-read, injected as x-apikey, persisted, and reused without another read.
@@ -558,6 +628,38 @@ func TestReadConsoleHomeFollowsTeamRedirect(t *testing.T) {
 	}
 	if home.apiKeyID != testNewKeyID || home.teamID != testTeamID {
 		t.Fatalf("home = %#v", home)
+	}
+}
+
+func TestReadConsoleHomeRejectsSchemeChangesAndUserinfo(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		location func(string) string
+	}{
+		{name: "different scheme", location: func(host string) string { return "https://" + host + "/team/other" }},
+		{name: "userinfo", location: func(host string) string { return "http://test-user@" + host + "/team/other" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/" {
+					t.Error("Console followed a disallowed redirect")
+					http.NotFound(w, r)
+					return
+				}
+				http.Redirect(w, r, tc.location(r.Host), http.StatusTemporaryRedirect)
+			}))
+			defer server.Close()
+
+			adapter, credential := newConsoleTestAdapter(t, server.URL)
+			lease, err := adapter.egress.AcquireCredential(t.Context(), "grok_console", credential)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer lease.Release()
+			if _, err := adapter.readConsoleHome(t.Context(), "test-sso", lease); err == nil || !strings.Contains(err.Error(), "非同源地址") {
+				t.Fatalf("redirect error = %v, want origin rejection", err)
+			}
+		})
 	}
 }
 

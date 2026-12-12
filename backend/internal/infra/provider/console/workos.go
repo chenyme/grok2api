@@ -149,13 +149,20 @@ func (a *Adapter) fetchConsoleUsage(ctx context.Context, credential account.Cred
 }
 
 func (a *Adapter) requestConsoleUsage(ctx context.Context, ssoToken string, session workosSession, lease *infraegress.Lease) (int, []byte, error) {
+	return a.requestDashboardJSON(ctx, http.MethodGet, workosUsagePath, nil, ssoToken, session, lease)
+}
+
+func (a *Adapter) requestDashboardJSON(ctx context.Context, method, path string, body io.Reader, ssoToken string, session workosSession, lease *infraegress.Lease) (int, []byte, error) {
 	origin := a.sessionOrigin()
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, origin+workosUsagePath, nil)
+	request, err := http.NewRequestWithContext(ctx, method, origin+path, body)
 	if err != nil {
 		return 0, nil, err
 	}
 	applyDashboardHeaders(request, lease)
 	request.Header.Set("Accept", "application/json")
+	if body != nil {
+		request.Header.Set("Content-Type", "application/json")
+	}
 	request.Header.Set("Origin", origin)
 	request.Header.Set("Referer", origin+workosUsageRedirect)
 	request.Header.Set("Sec-Fetch-Dest", "empty")
@@ -191,7 +198,7 @@ func (a *Adapter) loginWorkOS(ctx context.Context, ssoToken string, lease *infra
 		if err != nil {
 			return workosSession{}, fmt.Errorf("Console WorkOS 跳转地址无效: %w", err)
 		}
-		if !isAllowedWorkOSHost(target, base.Host) {
+		if target.User != nil || (base.Scheme == "https" && target.Scheme != "https") || !isAllowedWorkOSHost(target, base.Host) {
 			return workosSession{}, fmt.Errorf("Console WorkOS 跳转到未知域名 %s", target.Host)
 		}
 		if isCursorHostedSignIn(target) {

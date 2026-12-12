@@ -126,6 +126,77 @@ func TestFetchDPoPSessionStoresClockSkewFromDateHeader(t *testing.T) {
 	}
 }
 
+func TestFetchDPoPSessionKeepsExpiryOnLocalClock(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		skew      time.Duration
+		jwtTTL    time.Duration
+		expiresIn int64
+		wantTTL   time.Duration
+		wantError string
+	}{
+		{name: "server clock behind", skew: -6 * time.Minute, jwtTTL: 5 * time.Minute, expiresIn: 300, wantTTL: 5 * time.Minute},
+		{name: "JWT expiry is sooner", skew: 2 * time.Minute, jwtTTL: 90 * time.Second, expiresIn: 300, wantTTL: 90 * time.Second},
+		{name: "expires_in caps cache TTL", skew: 2 * time.Minute, jwtTTL: 8 * time.Minute, expiresIn: 300, wantTTL: 5 * time.Minute},
+		{name: "already expired on server clock", skew: 2 * time.Minute, jwtTTL: -30 * time.Second, expiresIn: 300, wantError: "已过期或即将过期"},
+		{name: "duration overflow", jwtTTL: 5 * time.Minute, expiresIn: (1 << 55) + 300, wantError: "有效期无效"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost || r.URL.Path != "/v1/dpop/token" {
+					t.Errorf("unexpected token request: %s %s", r.Method, r.URL.Path)
+					http.NotFound(w, r)
+					return
+				}
+				var payload struct {
+					JWK dpopJWK `json:"jwk"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+					t.Errorf("decode token request: %v", err)
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				thumbprint, err := dpopJWKThumbprint(payload.JWK)
+				if err != nil {
+					t.Errorf("JWK thumbprint: %v", err)
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				serverNow := time.Now().Add(tc.skew).UTC().Truncate(time.Second)
+				w.Header().Set("Date", serverNow.Format(http.TimeFormat))
+				claims, _ := json.Marshal(map[string]any{
+					"exp": serverNow.Add(tc.jwtTTL).Unix(), "cnf": map[string]string{"jkt": thumbprint},
+				})
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"access_token": "test-header." + base64.RawURLEncoding.EncodeToString(claims) + ".test-signature",
+					"token_type":   "DPoP", "expires_in": tc.expiresIn,
+				})
+			}))
+			defer server.Close()
+
+			adapter, credential := newConsoleTestAdapter(t, server.URL)
+			lease, err := adapter.egress.AcquireCredential(t.Context(), egressdomain.ScopeConsole, credential)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer lease.Release()
+			session, err := adapter.fetchDPoPSession(t.Context(), "test-sso", lease)
+			if tc.wantError != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantError) {
+					t.Fatalf("mint error = %v, want %q", err, tc.wantError)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ttl := time.Until(session.expiresAt); ttl < tc.wantTTL-5*time.Second || ttl > tc.wantTTL+2*time.Second {
+				t.Fatalf("cached TTL = %v, want approximately %v", ttl, tc.wantTTL)
+			}
+		})
+	}
+}
+
 func TestApplyDPoPAuthorizationUsesClockSkewInIAT(t *testing.T) {
 	privateKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {

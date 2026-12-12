@@ -233,6 +233,8 @@ After first sign-in, change the administrator password and remove `bootstrapAdmi
 
 Imports accept UTF-8 BOM. Bulk quota sync, Build credential renewal, Web→Build/Console conversion, account tools, and cleanup report live progress.
 
+The account list shows the personal Dashboard plan and shared weekly quota. **Sync Dashboard quota** uses the linked Web SSO when available, or the standalone Console SSO, to populate one snapshot for a confirmed merged account and its linked providers. Rows without a current snapshot show **Not synced**. This does not clear legacy data or change routing limits.
+
 Build refresh tokens may rotate when renewed. Do not actively share one Build credential between grok2api, the official CLI, another gateway, or another independent client: one client can consume a token that another client still holds. Authorize each active client separately, or transfer the credential only after the previous client has stopped using it.
 
 Web account tools can accept the terms, set a random birthday corresponding to an age of 20–40, and enable NSFW. Completed steps are recorded and skipped on later runs.
@@ -285,6 +287,7 @@ Web Imagine generation maps `aspect_ratio` and `n` to the browser protocol. `siz
 ### Grok Console
 
 Console uses the catalog built into the current release. Conversation forwarding is stateless, while image, video, and voice use the standard xAI resource APIs.
+Console inference goes to `console.x.ai`, while identity and quota sync go to `grok.com`. Both honor the Console account's egress binding.
 
 
 | Model                                                                         | Type              | Gateway surfaces                                                                                                 |
@@ -293,6 +296,7 @@ Console uses the catalog built into the current release. Conversation forwarding
 | `grok-4.20-0309-reasoning`                                                    | Conversation      | Chat Completions, Responses, Messages; the model reasons but the upstream rejects configurable `reasoningEffort` |
 | `grok-4.20-multi-agent-0309`                                                  | Conversation      | Chat Completions, Responses, Messages                                                                            |
 | `grok-4.5`                                                                    | Conversation      | Chat Completions, Responses, Messages                                                                            |
+| `grok-4.7`                                                                    | Conversation      | Chat Completions, Responses, Messages                                                                            |
 | `grok-4.3`                                                                    | Conversation      | Chat Completions, Responses, Messages                                                                            |
 | `grok-build-0.1`                                                              | Conversation      | Chat Completions, Responses, Messages                                                                            |
 | `grok-imagine-image`                                                          | Image, Image Edit | Images Generations, Images Edits                                                                                 |
