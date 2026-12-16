@@ -33,6 +33,10 @@
 <table>
 
 <tr>
+<td width="200" align="center" valign="middle"><a href="https://nekoapi.ai/?aff=O9WMYEN7"><img src="frontend/public/sponner/nekocode.png" alt="NekoCode" width="160"></a></td>
+<td valign="middle">NekoCode 提供统一的 API，支持接入 Claude Code、Codex 和 OpenAI 兼容客户端。开发者可以比较模型价格、根据接入文档配置常用工具，并在控制台查看 API 调用记录。<a href="https://nekoapi.ai/?aff=O9WMYEN7">点此注册</a>，接入常用工具并开始调用模型。</td>
+</tr>
+<tr>
 <td width="200" align="center" valign="middle"><a href="https://www.packyapi.com/register"><img src="frontend/public/sponner/packycode.png" alt="PackyCode" width="180"></a></td>
 <td valign="middle">PackyCode 是稳定专业的 API 中转服务商，支持 Claude Code、Codex、Gemini 及多种国模，提供统一高速入口、全栈可观测、风控与弹性扩容。<a href="https://www.packyapi.com/register">点此注册</a>，轻松将大模型接入业务流程。</td>
 </tr>

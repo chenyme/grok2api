@@ -35,6 +35,10 @@
 
 <table>
 <tr>
+<td width="200" align="center" valign="middle"><a href="https://nekoapi.ai/?aff=O9WMYEN7"><img src="frontend/public/sponner/nekocode.png" alt="NekoCode" width="160"></a></td>
+<td valign="middle">NekoCode provides a unified API for Claude Code, Codex, and OpenAI-compatible clients. Developers can compare model pricing, follow setup guides for their preferred tools, and review API usage in the dashboard. <a href="https://nekoapi.ai/?aff=O9WMYEN7">Sign up here</a> to connect your tools and start making API calls.</td>
+</tr>
+<tr>
 <td width="200" align="center" valign="middle"><a href="https://www.packyapi.com/register"><img src="frontend/public/sponner/packycode.png" alt="PackyCode" width="180"></a></td>
 <td valign="middle">PackyCode is a stable and professional API relay for Claude Code, Codex, Gemini, and leading Chinese models. With fast unified access, full-stack observability, risk controls, elastic scaling, and cost optimization, it delivers a smooth developer experience. <a href="https://www.packyapi.com/register">Sign up here</a> to bring production-ready AI into your workflows.</td>
 </tr>
